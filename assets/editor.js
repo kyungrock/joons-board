@@ -7,6 +7,7 @@
   const MY_FILE_KEY = "joons_my_files_v1";
   const MY_FILE_FOLDER_KEY = "joons_my_file_folders_v1";
   const CLOUD_CFG_KEY = "joons_cloud_cfg_v1";
+  const CLOUD_API_URL = "https://joons-board-cloud.krjj2997.workers.dev";
   const CLOUD_STORAGE_BUCKET = "joons-assets";
   const DEFAULT_FOLDER_ID = "folder-all";
   const EMPTY_THUMB =
@@ -971,6 +972,13 @@
     if (el) el.textContent = msg;
   }
 
+  function syncCloudAuthUi() {
+    const form = document.getElementById("cloud-login-form");
+    const logged = document.getElementById("cloud-logged-in");
+    if (form) form.hidden = !!cloudUser;
+    if (logged) logged.hidden = !cloudUser;
+  }
+
   function getCloudEmailPass() {
     const modalEmail = document.getElementById("cloud-auth-email");
     const modalPass = document.getElementById("cloud-auth-password");
@@ -979,8 +987,8 @@
     const emailFromModal = modalEmail ? (modalEmail.value || "").trim() : "";
     const passFromModal = modalPass ? modalPass.value || "" : "";
     return {
-      email: emailFromModal || (railEmail ? (railEmail.value || "").trim() : ""),
-      password: passFromModal || (railPass ? railPass.value || "" : ""),
+      email: (railEmail ? (railEmail.value || "").trim() : "") || emailFromModal,
+      password: (railPass ? railPass.value || "" : "") || passFromModal,
     };
   }
 
@@ -988,10 +996,7 @@
 
   function ensureCloudClientFromInputs() {
     if (cloudClient) return cloudClient;
-    const url = (document.getElementById("cloud-url").value || "").trim();
-    const anon = (document.getElementById("cloud-anon").value || "").trim();
-    if (!url) return null;
-    setCloudCfg({ url, anon: anon || "cloudflare" });
+    setCloudCfg({ url: CLOUD_API_URL, anon: "cloudflare" });
     return initCloudClient();
   }
 
@@ -1031,7 +1036,7 @@
         else cloudSignUp();
       } else {
         if (railEmail) railEmail.focus();
-        toast("이메일/비밀번호를 입력한 뒤 다시 눌러주세요", 3000);
+          toast("아이디/비밀번호를 입력한 뒤 다시 눌러주세요", 3000);
       }
       return;
     }
@@ -1041,11 +1046,11 @@
 
     if (cloudAuthModalMode === "login") {
       title.textContent = "로그인";
-      if (hint) hint.textContent = "가입한 이메일과 비밀번호로 로그인하세요.";
+      if (hint) hint.textContent = "아이디와 비밀번호로 로그인하세요.";
       submit.textContent = "로그인";
     } else {
       title.textContent = "회원가입";
-      if (hint) hint.textContent = "이메일과 비밀번호를 입력한 뒤 가입하세요.";
+      if (hint) hint.textContent = "아이디와 비밀번호를 입력한 뒤 가입하세요.";
       submit.textContent = "회원가입";
     }
     setCloudAuthStatus(
@@ -1237,9 +1242,8 @@
   }
 
   function initCloudClient() {
-    const cfg = getCloudCfg();
-    if (!cfg.url || !window.JoonsCloud || !window.JoonsCloud.createClient) return null;
-    cloudClient = window.JoonsCloud.createClient(cfg.url);
+    if (!window.JoonsCloud || !window.JoonsCloud.createClient) return null;
+    cloudClient = window.JoonsCloud.createClient(CLOUD_API_URL);
     return cloudClient;
   }
 
@@ -1249,20 +1253,16 @@
       const { data } = await cloudClient.auth.getSession();
       cloudUser = data && data.session ? data.session.user : null;
       if (!cloudUser) cloudWorksCache = [];
-      setCloudStatus(cloudUser ? `로그인됨: ${cloudUser.email || cloudUser.id}` : "클라우드 연결됨 (로그인 필요)");
+      setCloudStatus(cloudUser ? `로그인됨: ${cloudUser.email || cloudUser.id}` : "로그인하면 작업이 저장됩니다");
+      syncCloudAuthUi();
     } catch {
       setCloudStatus("클라우드 세션 확인 실패");
+      syncCloudAuthUi();
     }
   }
 
   async function connectCloud() {
-    const url = (document.getElementById("cloud-url").value || "").trim();
-    const anon = (document.getElementById("cloud-anon").value || "").trim();
-    if (!url) {
-      toast("클라우드 주소를 확인해주세요");
-      return;
-    }
-    setCloudCfg({ url, anon });
+    setCloudCfg({ url: CLOUD_API_URL, anon: "cloudflare" });
     initCloudClient();
     if (!cloudClient) {
       toast("클라우드 클라이언트 초기화 실패");
@@ -1303,7 +1303,7 @@
     }
     const { email, password } = getCloudEmailPass();
     if (!email || !password) {
-      const msg = "이메일/비밀번호를 입력해주세요";
+      const msg = "아이디/비밀번호를 입력해주세요";
       setCloudAuthStatus(msg);
       toast(msg);
       openCloudAuthModal("signup");
@@ -1400,7 +1400,7 @@
     }
     const { email, password } = getCloudEmailPass();
     if (!email || !password) {
-      const msg = "이메일/비밀번호를 입력해주세요";
+      const msg = "아이디/비밀번호를 입력해주세요";
       setCloudAuthStatus(msg);
       toast(msg);
       return;
@@ -1443,7 +1443,8 @@
     await cloudClient.auth.signOut();
     cloudUser = null;
     cloudWorksCache = [];
-    setCloudStatus("클라우드 연결됨 (로그인 필요)");
+    setCloudStatus("로그인하면 작업이 저장됩니다");
+    syncCloudAuthUi();
     renderWorkList();
     renderWorkBrowser();
     toast("로그아웃했습니다");
@@ -6315,31 +6316,7 @@
   function init() {
     initTheme();
     document.getElementById("btn-theme").addEventListener("click", toggleTheme);
-    const urlInput = document.getElementById("cloud-url");
-    const anonInput = document.getElementById("cloud-anon");
-    const htmlUrl = (urlInput.getAttribute("value") || "").trim();
-    const htmlAnon = (anonInput.getAttribute("value") || "").trim();
-    const cloudCfg = getCloudCfg();
-    // GitHub Pages 등에서 localStorage에 죽은 URL/잘못된 Key가 남아
-    // "연결됨"처럼 보여도 가입/로그인이 실패하는 경우가 있어 HTML 기본값을 우선한다.
-    let url = (htmlUrl || cloudCfg.url || "").trim();
-    let anon = (htmlAnon || cloudCfg.anon || "").trim();
-    if (
-      !url ||
-      !anon ||
-      url.indexOf("supabase.co") >= 0 ||
-      url.indexOf("lvyrijgtsntbgkpwjavl") >= 0 ||
-      url.indexOf("lvyrjlgtsntbgkpwjavl") >= 0 ||
-      (htmlUrl && url !== htmlUrl)
-    ) {
-      if (htmlUrl && htmlAnon) {
-        url = htmlUrl;
-        anon = htmlAnon;
-      }
-    }
-    urlInput.value = url;
-    anonInput.value = anon;
-    if (url && anon) setCloudCfg({ url, anon });
+    setCloudCfg({ url: CLOUD_API_URL, anon: "cloudflare" });
     initCloudClient();
     if (cloudClient) {
       refreshCloudSession().then(() => {
@@ -6353,7 +6330,7 @@
         });
       });
     }
-    else setCloudStatus("클라우드 미연결");
+    else setCloudStatus("클라우드 서버에 연결할 수 없습니다");
 
     let canvasClipboard = null;
 
@@ -6497,9 +6474,20 @@
     document.getElementById("btn-slide-move-prev").addEventListener("click", () => moveSlideOrder(-1));
     document.getElementById("btn-slide-move-next").addEventListener("click", () => moveSlideOrder(1));
     document.getElementById("btn-apply-slide-size").addEventListener("click", applyCustomSlideSize);
-    document.getElementById("cloud-connect").addEventListener("click", connectCloud);
-    document.getElementById("cloud-signup").addEventListener("click", () => openCloudAuthModal("signup"));
-    document.getElementById("cloud-login").addEventListener("click", () => openCloudAuthModal("login"));
+    const cloudConnect = document.getElementById("cloud-connect");
+    const cloudSignup = document.getElementById("cloud-signup");
+    if (cloudConnect) cloudConnect.addEventListener("click", connectCloud);
+    if (cloudSignup) cloudSignup.addEventListener("click", () => openCloudAuthModal("signup"));
+    document.getElementById("cloud-login").addEventListener("click", () => cloudLogin());
+    const cloudRailPassword = document.getElementById("cloud-password");
+    if (cloudRailPassword) {
+      cloudRailPassword.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          cloudLogin();
+        }
+      });
+    }
     document.getElementById("cloud-logout").addEventListener("click", cloudLogout);
     const cloudAuthSubmit = document.getElementById("cloud-auth-submit");
     const cloudAuthCancel = document.getElementById("cloud-auth-cancel");
