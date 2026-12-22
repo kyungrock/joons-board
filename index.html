@@ -28,13 +28,13 @@
 <link href="https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Anton&family=Bangers&family=Bebas+Neue&family=Black+And+White+Picture&family=Black+Han+Sans&family=Caveat:wght@400;700&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=Dongle:wght@300;400;700&family=Do+Hyeon&family=Fira+Sans:wght@400;500;700&family=Gaegu:wght@300;400;700&family=Gamja+Flower&family=Gowun+Batang:wght@400;700&family=Gugi&family=Hahmlet:wght@400;600;700&family=Hi+Melody&family=IBM+Plex+Sans+KR:wght@400;500;700&family=Inter:wght@400;500;700;800&family=Jua&family=Lato:wght@400;700;900&family=Merriweather:wght@400;700;900&family=Montserrat:wght@400;500;700;800&family=Nanum+Gothic:wght@400;700;800&family=Nanum+Myeongjo:wght@400;700;800&family=Nanum+Pen+Script&family=Noto+Sans+KR:wght@400;500;600;700;800&family=Noto+Serif+KR:wght@400;600;700;900&family=Nunito:wght@400;600;700;800&family=Oswald:wght@400;500;700&family=Pacifico&family=Playfair+Display:wght@400;600;700;800&family=Poor+Story&family=Poppins:wght@400;500;700;800&family=Roboto+Slab:wght@400;500;700;800&family=Rubik:wght@400;500;700;800&family=Single+Day&family=Sunflower:wght@300;500;700&display=swap" rel="stylesheet" />
 <link href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@400;700&family=Song+Myung&family=Stylish&family=Yeon+Sung&family=Kirang+Haerang&family=East+Sea+Dokdo&family=Nanum+Brush+Script&family=Diphylleia&family=Bagel+Fat+One&family=Dokdo&family=Bungee&family=Righteous&family=Russo+One&family=Squada+One&family=Teko:wght@400;600;700&family=Alumni+Sans:wght@400;700;800&display=swap" rel="stylesheet" />
 <link href="https://fonts.googleapis.com/css2?family=Raleway:wght@400;700;800&family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,700&family=Libre+Baskerville:wght@400;700&family=Manrope:wght@400;700;800&family=Space+Grotesk:wght@400;700&family=Outfit:wght@400;700;800&family=Lexend:wght@400;700&family=Dancing+Script:wght@400;700&family=Satisfy&family=Lobster&family=Permanent+Marker&family=Barlow:wght@400;700;800&family=Open+Sans:wght@400;700&family=Mulish:wght@400;700;800&family=Quicksand:wght@400;700&family=Urbanist:wght@400;700;800&family=Figtree:wght@400;700&family=Syne:wght@400;700;800&family=Work+Sans:wght@400;600;700&family=Kanit:wght@400;600;700&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="assets/style.css" />
+<link rel="stylesheet" href="assets/style.css?v=20261222f1" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.0/fabric.min.js"></script>
 <script src="assets/cloud-client.js?v=20261222d"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/gifshot@0.4.5/build/gifshot.min.js"></script>
-<script src="assets/editor.js?v=20261222d" defer></script>
+<script src="assets/editor.js?v=20261222f1" defer></script>
 </head>
 <body class="editor-body">
 <a class="skip-link" href="#viewport">캔버스 영역으로</a>
@@ -83,6 +83,7 @@
 <button type="button" class="btn btn-ghost" id="btn-undo" title="실행 취소 (Ctrl+Z)">↶ 실행 취소</button>
 <button type="button" class="btn btn-ghost" id="btn-redo" title="다시 실행 (Ctrl+Y)">↷ 다시 실행</button>
 <button type="button" class="btn btn-ghost" id="btn-theme" title="테마"><span class="icon-theme" aria-hidden="true"></span></button>
+<button type="button" class="btn btn-ghost" id="btn-make-video">동영상 만들기</button>
 <button type="button" class="btn btn-primary" id="btn-export-png">다운로드</button>
 </div>
 </header>
@@ -388,6 +389,59 @@
 </aside>
 </div>
 </div>
+<section class="video-studio" id="video-studio" hidden aria-label="동영상 만들기">
+<header class="video-studio-head">
+<div>
+<strong>동영상 만들기</strong>
+<p class="rail-hint">슬라이드를 장면으로 이어 붙이고, 길이와 전환을 조절하세요.</p>
+</div>
+<button type="button" class="btn" id="video-studio-close">보드로 돌아가기</button>
+</header>
+<div class="video-studio-body">
+<div class="video-preview-pane">
+<div class="video-preview-stage">
+<canvas id="video-preview-canvas" width="960" height="540"></canvas>
+</div>
+<div class="video-preview-controls">
+<button type="button" class="btn btn-sm btn-primary" id="video-play">미리보기</button>
+<button type="button" class="btn btn-sm" id="video-pause">일시정지</button>
+<span id="video-time-label">0.0초 / 0.0초</span>
+</div>
+<input type="range" id="video-seek" min="0" max="1000" value="0" />
+</div>
+<aside class="video-settings-pane">
+<label class="ins-label" for="video-title">영상 제목</label>
+<input type="text" id="video-title" class="input" maxlength="40" placeholder="비워두면 제목 없이 저장됩니다" />
+<label class="ins-label" for="video-default-duration" style="margin-top:.7rem;">기본 장면 길이</label>
+<div class="video-inline">
+<input type="number" id="video-default-duration" class="input" min="0.5" max="12" step="0.1" value="2" />
+<span>초</span>
+<button type="button" class="btn btn-sm" id="video-apply-duration">모두 적용</button>
+</div>
+<label class="ins-label" for="video-transition" style="margin-top:.7rem;">장면 전환</label>
+<select id="video-transition" class="select">
+<option value="cut">바로 바꾸기</option>
+<option value="fade" selected>부드럽게 겹치기</option>
+<option value="slide">옆으로 밀기</option>
+</select>
+<label class="ins-label" for="video-transition-ms" style="margin-top:.7rem;">전환 시간</label>
+<div class="video-inline">
+<input type="number" id="video-transition-ms" class="input" min="0" max="1500" step="50" value="400" />
+<span>ms</span>
+</div>
+<label class="ins-label" for="video-size" style="margin-top:.7rem;">영상 크기</label>
+<select id="video-size" class="select">
+<option value="original">슬라이드 원본</option>
+<option value="1080">긴 변 1080</option>
+<option value="720">긴 변 720</option>
+</select>
+<label class="video-check"><input type="checkbox" id="video-loop" checked /> 미리보기 반복</label>
+<p class="rail-hint" id="video-status">장면을 고른 뒤 미리보거나 저장하세요.</p>
+<button type="button" class="btn btn-primary" id="video-export">동영상 저장</button>
+</aside>
+</div>
+<div class="video-timeline" id="video-timeline" aria-label="동영상 장면 목록"></div>
+</section>
 <section class="download-modal" id="download-modal" hidden aria-label="다운로드 설정">
 <div class="download-backdrop" id="download-close"></div>
 <div class="download-panel">

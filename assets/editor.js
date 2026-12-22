@@ -410,6 +410,13 @@
   let slides = [];
   let currentSlideIndex = 0;
   let slideFabrics = [];
+  let videoClips = [];
+  let videoFrames = [];
+  let videoPlaying = false;
+  let videoPlayStartedAt = 0;
+  let videoPlayOffsetMs = 0;
+  let videoRaf = 0;
+  let videoExporting = false;
   /** 영역 선택: 캔버스 밖(뷰포트·잘린 영역)에서 시작한 드래그 */
   let zoneSelSession = null;
   let domListenersAttached = false;
@@ -5907,6 +5914,410 @@
     toast("브라우저 제한으로 WEBM 형식으로 저장했습니다");
   }
 
+  function getVideoSettings() {
+    const transitionEl = document.getElementById("video-transition");
+    const transitionMsEl = document.getElementById("video-transition-ms");
+    const sizeEl = document.getElementById("video-size");
+    const titleEl = document.getElementById("video-title");
+    const loopEl = document.getElementById("video-loop");
+    return {
+      transition: transitionEl ? transitionEl.value : "fade",
+      transitionMs: Math.max(0, Math.min(1500, Number(transitionMsEl && transitionMsEl.value) || 0)),
+      size: sizeEl ? sizeEl.value : "original",
+      title: titleEl ? String(titleEl.value || "").trim() : "",
+      loop: !!(loopEl && loopEl.checked),
+    };
+  }
+
+  function getEnabledVideoClips() {
+    return videoClips.filter((clip) => clip && clip.enabled && slides[clip.slideIndex]);
+  }
+
+  function getVideoOutputSize() {
+    const first = slides[(getEnabledVideoClips()[0] || {}).slideIndex] || slides[0] || {};
+    let w = first.canvasW || 1080;
+    let h = first.canvasH || 1080;
+    const size = getVideoSettings().size;
+    if (size === "1080" || size === "720") {
+      const maxSide = Number(size);
+      const scale = maxSide / Math.max(w, h);
+      w = Math.max(2, Math.round(w * scale));
+      h = Math.max(2, Math.round(h * scale));
+    } else {
+      const scale = Math.min(1, 1280 / Math.max(w, h));
+      w = Math.max(2, Math.round(w * scale));
+      h = Math.max(2, Math.round(h * scale));
+    }
+    if (w % 2) w += 1;
+    if (h % 2) h += 1;
+    return { w, h };
+  }
+
+  function getVideoTimeline() {
+    const clips = getEnabledVideoClips();
+    const settings = getVideoSettings();
+    const parts = [];
+    let t = 0;
+    clips.forEach((clip, idx) => {
+      const hold = Math.max(0.4, Number(clip.duration) || 2) * 1000;
+      parts.push({ type: "hold", clipIndex: idx, start: t, end: t + hold });
+      t += hold;
+      if (idx < clips.length - 1 && settings.transition !== "cut" && settings.transitionMs > 0) {
+        parts.push({
+          type: "transition",
+          clipIndex: idx,
+          start: t,
+          end: t + settings.transitionMs,
+        });
+        t += settings.transitionMs;
+      }
+    });
+    return { clips, parts, duration: t };
+  }
+
+  function drawFittedImage(ctx, img, w, h, dx) {
+    if (!img) return;
+    const iw = img.width || 1;
+    const ih = img.height || 1;
+    const scale = Math.min(w / iw, h / ih);
+    const dw = iw * scale;
+    const dh = ih * scale;
+    ctx.drawImage(img, (w - dw) / 2 + (dx || 0), (h - dh) / 2, dw, dh);
+  }
+
+  function drawVideoTitle(ctx, w, h, title) {
+    if (!title) return;
+    ctx.save();
+    ctx.fillStyle = "rgba(15, 23, 42, 0.55)";
+    ctx.fillRect(0, h - Math.max(56, h * 0.12), w, Math.max(56, h * 0.12));
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 " + Math.max(22, Math.round(h * 0.045)) + "px 'Noto Sans KR', sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(title, w / 2, h - Math.max(28, h * 0.06), w - 40);
+    ctx.restore();
+  }
+
+  function drawVideoAtTime(ctx, w, h, timeMs) {
+    const timeline = getVideoTimeline();
+    const settings = getVideoSettings();
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(0, 0, w, h);
+    if (!timeline.parts.length) return timeline;
+    const t = Math.max(0, Math.min(timeline.duration, timeMs));
+    const part =
+      timeline.parts.find((p) => t >= p.start && t < p.end) || timeline.parts[timeline.parts.length - 1];
+    const clip = timeline.clips[part.clipIndex];
+    const img = clip ? videoFrames[clip.slideIndex] : null;
+    if (part.type === "hold") {
+      drawFittedImage(ctx, img, w, h, 0);
+    } else {
+      const next = timeline.clips[part.clipIndex + 1];
+      const nextImg = next ? videoFrames[next.slideIndex] : null;
+      const p = Math.max(0, Math.min(1, (t - part.start) / Math.max(1, part.end - part.start)));
+      if (settings.transition === "slide") {
+        drawFittedImage(ctx, img, w, h, -w * p);
+        drawFittedImage(ctx, nextImg, w, h, w * (1 - p));
+      } else {
+        ctx.globalAlpha = 1;
+        drawFittedImage(ctx, img, w, h, 0);
+        ctx.globalAlpha = p;
+        drawFittedImage(ctx, nextImg, w, h, 0);
+        ctx.globalAlpha = 1;
+      }
+    }
+    drawVideoTitle(ctx, w, h, settings.title);
+    return timeline;
+  }
+
+  function updateVideoTimeLabel(timeMs, duration) {
+    const label = document.getElementById("video-time-label");
+    const seek = document.getElementById("video-seek");
+    if (label) label.textContent = (timeMs / 1000).toFixed(1) + "초 / " + (duration / 1000).toFixed(1) + "초";
+    if (seek && duration > 0) seek.value = String(Math.round((timeMs / duration) * 1000));
+  }
+
+  function renderVideoPreviewFrame(timeMs) {
+    const canvasEl = document.getElementById("video-preview-canvas");
+    if (!canvasEl) return;
+    const size = getVideoOutputSize();
+    if (canvasEl.width !== size.w || canvasEl.height !== size.h) {
+      canvasEl.width = size.w;
+      canvasEl.height = size.h;
+    }
+    const ctx = canvasEl.getContext("2d");
+    const timeline = drawVideoAtTime(ctx, size.w, size.h, timeMs);
+    updateVideoTimeLabel(Math.min(timeMs, timeline.duration), timeline.duration);
+    highlightVideoClipAt(timeMs);
+  }
+
+  function highlightVideoClipAt(timeMs) {
+    const timeline = getVideoTimeline();
+    const part =
+      timeline.parts.find((p) => timeMs >= p.start && timeMs < p.end) ||
+      timeline.parts[timeline.parts.length - 1];
+    const activeSlide = part && timeline.clips[part.clipIndex] ? timeline.clips[part.clipIndex].slideIndex : -1;
+    document.querySelectorAll(".video-clip").forEach((el) => {
+      el.classList.toggle("is-active", Number(el.getAttribute("data-slide-index")) === activeSlide);
+    });
+  }
+
+  function stopVideoPreviewLoop() {
+    videoPlaying = false;
+    if (videoRaf) cancelAnimationFrame(videoRaf);
+    videoRaf = 0;
+  }
+
+  function tickVideoPreview(now) {
+    if (!videoPlaying) return;
+    const timeline = getVideoTimeline();
+    let t = videoPlayOffsetMs + (now - videoPlayStartedAt);
+    if (t >= timeline.duration) {
+      if (getVideoSettings().loop && timeline.duration > 0) {
+        videoPlayOffsetMs = 0;
+        videoPlayStartedAt = now;
+        t = 0;
+      } else {
+        stopVideoPreviewLoop();
+        renderVideoPreviewFrame(timeline.duration);
+        return;
+      }
+    }
+    renderVideoPreviewFrame(t);
+    videoRaf = requestAnimationFrame(tickVideoPreview);
+  }
+
+  function playVideoPreview() {
+    const timeline = getVideoTimeline();
+    if (!timeline.duration) {
+      toast("영상에 넣을 장면이 없습니다");
+      return;
+    }
+    if (videoPlayOffsetMs >= timeline.duration) videoPlayOffsetMs = 0;
+    videoPlaying = true;
+    videoPlayStartedAt = performance.now();
+    videoRaf = requestAnimationFrame(tickVideoPreview);
+  }
+
+  function pauseVideoPreview() {
+    if (videoPlaying) {
+      videoPlayOffsetMs += performance.now() - videoPlayStartedAt;
+    }
+    stopVideoPreviewLoop();
+    renderVideoPreviewFrame(videoPlayOffsetMs);
+  }
+
+  function renderVideoTimeline() {
+    const root = document.getElementById("video-timeline");
+    if (!root) return;
+    root.innerHTML = "";
+    videoClips.forEach((clip, idx) => {
+      const slide = slides[clip.slideIndex];
+      if (!slide) return;
+      const card = document.createElement("div");
+      card.className = "video-clip" + (clip.enabled ? "" : " is-off");
+      card.setAttribute("data-slide-index", String(clip.slideIndex));
+      const img = document.createElement("img");
+      img.alt = "슬라이드 " + (clip.slideIndex + 1);
+      img.src =
+        videoFrames[clip.slideIndex] && videoFrames[clip.slideIndex].src
+          ? videoFrames[clip.slideIndex].src
+          : slide.thumb || EMPTY_THUMB;
+      const title = document.createElement("div");
+      title.className = "video-clip-title";
+      title.textContent = "장면 " + (idx + 1) + " · 슬라이드 " + (clip.slideIndex + 1);
+      const enableRow = document.createElement("label");
+      enableRow.className = "video-clip-row";
+      const enable = document.createElement("input");
+      enable.type = "checkbox";
+      enable.checked = !!clip.enabled;
+      enable.addEventListener("change", () => {
+        clip.enabled = enable.checked;
+        card.classList.toggle("is-off", !clip.enabled);
+        renderVideoPreviewFrame(videoPlayOffsetMs);
+      });
+      enableRow.appendChild(enable);
+      enableRow.appendChild(document.createTextNode("사용"));
+      const durRow = document.createElement("div");
+      durRow.className = "video-clip-row";
+      const dur = document.createElement("input");
+      dur.type = "number";
+      dur.min = "0.5";
+      dur.max = "12";
+      dur.step = "0.1";
+      dur.value = String(clip.duration);
+      dur.addEventListener("change", () => {
+        clip.duration = Math.max(0.5, Math.min(12, Number(dur.value) || 2));
+        dur.value = String(clip.duration);
+        renderVideoPreviewFrame(videoPlayOffsetMs);
+      });
+      durRow.appendChild(dur);
+      durRow.appendChild(document.createTextNode("초"));
+      const actions = document.createElement("div");
+      actions.className = "video-clip-actions";
+      const left = document.createElement("button");
+      left.type = "button";
+      left.className = "btn btn-sm";
+      left.textContent = "←";
+      left.disabled = idx === 0;
+      left.addEventListener("click", () => moveVideoClip(idx, -1));
+      const right = document.createElement("button");
+      right.type = "button";
+      right.className = "btn btn-sm";
+      right.textContent = "→";
+      right.disabled = idx === videoClips.length - 1;
+      right.addEventListener("click", () => moveVideoClip(idx, 1));
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "btn btn-sm";
+      edit.textContent = "수정";
+      edit.addEventListener("click", () => {
+        closeVideoStudio();
+        loadSlideAt(clip.slideIndex);
+      });
+      actions.appendChild(left);
+      actions.appendChild(right);
+      actions.appendChild(edit);
+      card.appendChild(img);
+      card.appendChild(title);
+      card.appendChild(enableRow);
+      card.appendChild(durRow);
+      card.appendChild(actions);
+      card.addEventListener("click", (e) => {
+        if (e.target.closest("button,input,label")) return;
+        const timeline = getVideoTimeline();
+        const enabledIdx = timeline.clips.findIndex((c) => c.slideIndex === clip.slideIndex);
+        const part = timeline.parts.find((p) => p.type === "hold" && p.clipIndex === enabledIdx);
+        videoPlayOffsetMs = part ? part.start : 0;
+        pauseVideoPreview();
+      });
+      root.appendChild(card);
+    });
+  }
+
+  function moveVideoClip(index, dir) {
+    const next = index + dir;
+    if (next < 0 || next >= videoClips.length) return;
+    const tmp = videoClips[index];
+    videoClips[index] = videoClips[next];
+    videoClips[next] = tmp;
+    renderVideoTimeline();
+    renderVideoPreviewFrame(videoPlayOffsetMs);
+  }
+
+  async function preloadVideoFrames() {
+    videoFrames = new Array(slides.length);
+    for (let i = 0; i < slides.length; i++) {
+      const data = await renderSlideDataUrl(slides[i], "png", 0.92);
+      if (!data) continue;
+      try {
+        videoFrames[i] = await loadImage(data);
+      } catch {
+        videoFrames[i] = null;
+      }
+    }
+  }
+
+  async function openVideoStudio() {
+    syncAllSlidesFromFabric();
+    if (!slides.length) {
+      toast("동영상으로 만들 슬라이드가 없습니다");
+      return;
+    }
+    const studio = document.getElementById("video-studio");
+    if (!studio) return;
+    videoClips = slides.map((_, idx) => ({
+      slideIndex: idx,
+      duration: Number(document.getElementById("video-default-duration").value) || 2,
+      enabled: true,
+    }));
+    videoPlayOffsetMs = 0;
+    stopVideoPreviewLoop();
+    studio.hidden = false;
+    const status = document.getElementById("video-status");
+    if (status) status.textContent = "장면을 불러오는 중입니다...";
+    renderVideoTimeline();
+    await preloadVideoFrames();
+    renderVideoTimeline();
+    renderVideoPreviewFrame(0);
+    if (status) status.textContent = "장면 길이, 순서, 전환을 조절한 뒤 저장하세요.";
+  }
+
+  function closeVideoStudio() {
+    pauseVideoPreview();
+    const studio = document.getElementById("video-studio");
+    if (studio) studio.hidden = true;
+  }
+
+  function pickVideoMimeType() {
+    if (!window.MediaRecorder) return "";
+    const types = [
+      "video/mp4;codecs=avc1.42E01E",
+      "video/mp4",
+      "video/webm;codecs=vp9",
+      "video/webm;codecs=vp8",
+      "video/webm",
+    ];
+    return types.find((type) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(type)) || "";
+  }
+
+  async function exportStudioVideo() {
+    if (videoExporting) return;
+    if (!window.MediaRecorder) {
+      toast("이 브라우저는 동영상 저장을 지원하지 않습니다");
+      return;
+    }
+    const timeline = getVideoTimeline();
+    if (!timeline.duration) {
+      toast("영상에 넣을 장면이 없습니다");
+      return;
+    }
+    pauseVideoPreview();
+    videoExporting = true;
+    const exportBtn = document.getElementById("video-export");
+    const status = document.getElementById("video-status");
+    if (exportBtn) exportBtn.disabled = true;
+    if (status) status.textContent = "동영상을 만드는 중입니다...";
+    try {
+      const size = getVideoOutputSize();
+      const cv = document.createElement("canvas");
+      cv.width = size.w;
+      cv.height = size.h;
+      const ctx = cv.getContext("2d");
+      const fps = 30;
+      const stream = cv.captureStream(fps);
+      const mimeType = pickVideoMimeType();
+      const chunks = [];
+      const rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      rec.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+      const done = new Promise((resolve) => {
+        rec.onstop = () => resolve();
+      });
+      rec.start();
+      const frameMs = 1000 / fps;
+      for (let t = 0; t <= timeline.duration; t += frameMs) {
+        drawVideoAtTime(ctx, size.w, size.h, t);
+        renderVideoPreviewFrame(t);
+        await new Promise((r) => setTimeout(r, frameMs));
+      }
+      rec.stop();
+      await done;
+      const isMp4 = String(rec.mimeType || mimeType).includes("mp4");
+      const blob = new Blob(chunks, { type: isMp4 ? "video/mp4" : "video/webm" });
+      downloadBlob(blob, `joons-video-${Date.now()}.${isMp4 ? "mp4" : "webm"}`);
+      toast(isMp4 ? "MP4 동영상을 저장했습니다" : "이 브라우저에서는 WEBM으로 저장했습니다");
+      if (status) status.textContent = "저장이 끝났습니다. 다시 조절해서 저장할 수 있습니다.";
+    } catch (err) {
+      toast("동영상 저장에 실패했습니다");
+      if (status) status.textContent = "저장에 실패했습니다. 다시 시도해 주세요.";
+    } finally {
+      videoExporting = false;
+      if (exportBtn) exportBtn.disabled = false;
+    }
+  }
+
   function openDownloadModal() {
     document.getElementById("download-modal").hidden = false;
   }
@@ -6473,6 +6884,30 @@
     document.getElementById("btn-undo").addEventListener("click", undo);
     document.getElementById("btn-redo").addEventListener("click", redo);
     document.getElementById("btn-export-png").addEventListener("click", openDownloadModal);
+    document.getElementById("btn-make-video").addEventListener("click", openVideoStudio);
+    document.getElementById("video-studio-close").addEventListener("click", closeVideoStudio);
+    document.getElementById("video-play").addEventListener("click", playVideoPreview);
+    document.getElementById("video-pause").addEventListener("click", pauseVideoPreview);
+    document.getElementById("video-export").addEventListener("click", exportStudioVideo);
+    document.getElementById("video-apply-duration").addEventListener("click", () => {
+      const duration = Math.max(0.5, Math.min(12, Number(document.getElementById("video-default-duration").value) || 2));
+      videoClips.forEach((clip) => {
+        clip.duration = duration;
+      });
+      renderVideoTimeline();
+      renderVideoPreviewFrame(videoPlayOffsetMs);
+    });
+    ["video-transition", "video-transition-ms", "video-size", "video-title", "video-loop"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener("input", () => renderVideoPreviewFrame(videoPlayOffsetMs));
+      el.addEventListener("change", () => renderVideoPreviewFrame(videoPlayOffsetMs));
+    });
+    document.getElementById("video-seek").addEventListener("input", (e) => {
+      const timeline = getVideoTimeline();
+      videoPlayOffsetMs = (Number(e.target.value) / 1000) * timeline.duration;
+      pauseVideoPreview();
+    });
     document.getElementById("download-close").addEventListener("click", closeDownloadModal);
     document.getElementById("download-x").addEventListener("click", closeDownloadModal);
     document.getElementById("download-cancel").addEventListener("click", closeDownloadModal);
