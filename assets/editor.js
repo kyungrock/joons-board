@@ -990,8 +990,8 @@
     if (cloudClient) return cloudClient;
     const url = (document.getElementById("cloud-url").value || "").trim();
     const anon = (document.getElementById("cloud-anon").value || "").trim();
-    if (!url || !anon) return null;
-    setCloudCfg({ url, anon });
+    if (!url) return null;
+    setCloudCfg({ url, anon: anon || "cloudflare" });
     return initCloudClient();
   }
 
@@ -1116,18 +1116,20 @@
     if (!blob) return dataUrl;
     const ext = extFromMime(blob.type);
     const path = makeStoragePath(prefix, ext);
-    const { error: uploadErr } = await cloudClient.storage
+    const { data: uploaded, error: uploadErr } = await cloudClient.storage
       .from(CLOUD_STORAGE_BUCKET)
       .upload(path, blob, { upsert: true, contentType: blob.type || "application/octet-stream" });
     if (uploadErr) {
       if (!cloudStorageWarned) {
         cloudStorageWarned = true;
-        toast("클라우드 파일 버킷 업로드 실패: 기존 방식으로 저장합니다 (버킷/권한 확인)");
+        toast("클라우드 파일 업로드 실패: 기존 방식으로 저장합니다");
       }
       return dataUrl;
     }
-    const { data } = cloudClient.storage.from(CLOUD_STORAGE_BUCKET).getPublicUrl(path);
-    const publicUrl = data && data.publicUrl ? data.publicUrl : dataUrl;
+    const publicUrl =
+      (uploaded && uploaded.publicUrl) ||
+      (cloudClient.storage.from(CLOUD_STORAGE_BUCKET).getPublicUrl(path).data || {}).publicUrl ||
+      dataUrl;
     if (cacheMap) cacheMap.set(dataUrl, publicUrl);
     return publicUrl;
   }
@@ -1236,8 +1238,8 @@
 
   function initCloudClient() {
     const cfg = getCloudCfg();
-    if (!cfg.url || !cfg.anon || !window.supabase || !window.supabase.createClient) return null;
-    cloudClient = window.supabase.createClient(cfg.url, cfg.anon);
+    if (!cfg.url || !window.JoonsCloud || !window.JoonsCloud.createClient) return null;
+    cloudClient = window.JoonsCloud.createClient(cfg.url);
     return cloudClient;
   }
 
@@ -1256,14 +1258,14 @@
   async function connectCloud() {
     const url = (document.getElementById("cloud-url").value || "").trim();
     const anon = (document.getElementById("cloud-anon").value || "").trim();
-    if (!url || !anon) {
-      toast("Supabase URL/Key를 입력해주세요");
+    if (!url) {
+      toast("클라우드 주소를 확인해주세요");
       return;
     }
     setCloudCfg({ url, anon });
     initCloudClient();
     if (!cloudClient) {
-      toast("Supabase 클라이언트 초기화 실패");
+      toast("클라우드 클라이언트 초기화 실패");
       return;
     }
     await refreshCloudSession();
@@ -1327,7 +1329,7 @@
       const msg = String(error.message || "").toLowerCase();
       if (msg.includes("failed to fetch") || msg.includes("network") || msg.includes("fetch")) {
         const netMsg =
-          "회원가입 실패: 서버에 연결할 수 없습니다. Supabase 프로젝트가 Active인지, URL/Key가 맞는지 확인해주세요";
+          "회원가입 실패: 클라우드 서버에 연결할 수 없습니다. 잠시 후 다시 시도해주세요";
         setCloudAuthStatus(netMsg);
         toast(netMsg, 4500);
         return;
@@ -1356,7 +1358,7 @@
         if (submit) submit.textContent = "로그인";
         if (hint) hint.textContent = "이미 가입된 이메일입니다. 같은 비밀번호로 로그인하세요.";
         const existsMsg =
-          "이미 가입된 이메일입니다. 회원가입 대신 로그인을 눌러주세요. (비밀번호가 다르면 대시보드 Users에서 재설정)";
+          "이미 가입된 이메일입니다. 회원가입 대신 로그인을 눌러주세요.";
         setCloudAuthStatus(existsMsg);
         toast(existsMsg, 5500);
         return;
@@ -1379,7 +1381,7 @@
       return;
     }
     const needConfirm =
-      "가입 요청은 접수됐습니다. 이 프로젝트는 이메일 인증이 필요합니다. 메일 확인 후 로그인하거나, Supabase Authentication → Providers → Email에서 Confirm email을 끄세요";
+      "가입은 됐지만 자동 로그인에 실패했습니다. 로그인 버튼으로 다시 시도해주세요";
     setCloudAuthStatus(needConfirm);
     toast(needConfirm, 7000);
     if (data && data.user && data.user.id) {
@@ -1415,7 +1417,7 @@
       const msg = String(error.message || "").toLowerCase();
       if (msg.includes("failed to fetch") || msg.includes("network") || msg.includes("fetch")) {
         const netMsg =
-          "로그인 실패: 서버에 연결할 수 없습니다. Supabase URL/Key와 프로젝트 상태(Active)를 확인해주세요";
+          "로그인 실패: 클라우드 서버에 연결할 수 없습니다. 잠시 후 다시 시도해주세요";
         setCloudAuthStatus(netMsg);
         toast(netMsg, 4500);
         return;
@@ -6325,10 +6327,10 @@
     if (
       !url ||
       !anon ||
+      url.indexOf("supabase.co") >= 0 ||
       url.indexOf("lvyrijgtsntbgkpwjavl") >= 0 ||
       url.indexOf("lvyrjlgtsntbgkpwjavl") >= 0 ||
-      (htmlUrl && url !== htmlUrl) ||
-      (htmlAnon && anon !== htmlAnon)
+      (htmlUrl && url !== htmlUrl)
     ) {
       if (htmlUrl && htmlAnon) {
         url = htmlUrl;

@@ -30,11 +30,11 @@
 <link href="https://fonts.googleapis.com/css2?family=Raleway:wght@400;700;800&family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,700&family=Libre+Baskerville:wght@400;700&family=Manrope:wght@400;700;800&family=Space+Grotesk:wght@400;700&family=Outfit:wght@400;700;800&family=Lexend:wght@400;700&family=Dancing+Script:wght@400;700&family=Satisfy&family=Lobster&family=Permanent+Marker&family=Barlow:wght@400;700;800&family=Open+Sans:wght@400;700&family=Mulish:wght@400;700;800&family=Quicksand:wght@400;700&family=Urbanist:wght@400;700;800&family=Figtree:wght@400;700&family=Syne:wght@400;700;800&family=Work+Sans:wght@400;600;700&family=Kanit:wght@400;600;700&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="assets/style.css" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.0/fabric.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="assets/cloud-client.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/gifshot@0.4.5/build/gifshot.min.js"></script>
-<script src="assets/editor.js?v=20261120c" defer></script>
+<script src="assets/editor.js?v=20261222a" defer></script>
 </head>
 <body class="editor-body">
 <a class="skip-link" href="#viewport">캔버스 영역으로</a>
@@ -102,10 +102,10 @@
 <button type="button" class="btn btn-sm work-browser-open" id="btn-open-work-browser">내 작업 보기</button>
 <ul class="work-list" id="work-list" aria-label="저장된 작업 목록"></ul>
 <details class="cloud-box">
-<summary class="cloud-title">클라우드 저장 (Supabase)</summary>
+<summary class="cloud-title">클라우드 저장 (Cloudflare)</summary>
 <p class="rail-hint">로그인하면 PC가 바뀌어도 작업을 불러올 수 있습니다.</p>
-<input type="text" id="cloud-url" class="input input-compact" placeholder="Supabase URL" autocomplete="off" value="https://laxhdswhxogdkjbrcaqc.supabase.co" />
-<input type="text" id="cloud-anon" class="input input-compact" placeholder="Supabase Anon Key" autocomplete="off" value="sb_publishable_HOsV8EqyvXF6P4oThx4ldw_tqDCDr6P" />
+<input type="text" id="cloud-url" class="input input-compact" placeholder="Cloudflare API URL" autocomplete="off" value="https://joons-board-cloud.krjj2997.workers.dev" />
+<input type="hidden" id="cloud-anon" value="cloudflare" />
 <button type="button" class="btn btn-sm" id="cloud-connect">클라우드 연결</button>
 <div class="cloud-auth-row">
 <input type="email" id="cloud-email" class="input" placeholder="이메일" autocomplete="email" />
