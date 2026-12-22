@@ -858,7 +858,7 @@
     if (cloudClient && cloudUser) {
       const sync = await cloudSaveMyFiles(true);
       if (sync && sync.ok === false) {
-        toast("내 파일은 이 기기에 저장했으나 클라우드 동기화에 실패했습니다. ‘클라우드 저장’을 다시 눌러 주세요.");
+        toast("내 파일은 이 기기에 저장했으나 클라우드 동기화에 실패했습니다. 저장을 다시 눌러 주세요.");
         return;
       }
     }
@@ -1269,7 +1269,7 @@
       return;
     }
     await refreshCloudSession();
-    if (cloudUser) await cloudPullAll();
+    if (cloudUser) await cloudSyncAfterLogin();
     toast("클라우드 연결 설정을 저장했습니다");
   }
 
@@ -1279,7 +1279,7 @@
       if (!loginTry.error) {
         await refreshCloudSession();
         if (cloudUser) {
-          await cloudPullAll();
+          await cloudSyncAfterLogin();
           setCloudAuthStatus("로그인됨");
           closeCloudAuthModal();
           toast("로그인했습니다");
@@ -1369,7 +1369,7 @@
     }
     await refreshCloudSession();
     if (cloudUser) {
-      await cloudPullAll();
+      await cloudSyncAfterLogin();
       setCloudAuthStatus("가입 후 로그인됨");
       closeCloudAuthModal();
       toast("회원가입 후 로그인되었습니다");
@@ -1427,7 +1427,7 @@
       return;
     }
     await refreshCloudSession();
-    await cloudPullAll();
+    await cloudSyncAfterLogin();
     setCloudAuthStatus("로그인됨");
     closeCloudAuthModal();
     toast("로그인했습니다");
@@ -1649,9 +1649,23 @@
     await cloudSaveMyFiles(true);
   }
 
-  async function cloudPullAll() {
+  async function cloudPushLocalWorks() {
+    if (!cloudClient || !cloudUser) return;
+    const list = getWorks();
+    for (let i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id) await cloudSavePayload(list[i], true);
+    }
+  }
+
+  async function cloudSyncAfterLogin() {
+    await cloudPullAll(true);
+    await cloudPushLocalWorks();
+    await cloudSaveMyFiles(true);
+  }
+
+  async function cloudPullAll(silent) {
     if (!cloudClient || !cloudUser) {
-      toast("클라우드 로그인 후 불러올 수 있습니다");
+      if (!silent) toast("클라우드 로그인 후 불러올 수 있습니다");
       return;
     }
     const { data, error } = await cloudClient
@@ -1661,7 +1675,7 @@
       .order("updated_at", { ascending: false })
       .limit(500);
     if (error) {
-      toast("클라우드 불러오기 실패: " + error.message);
+      if (!silent) toast("클라우드 불러오기 실패: " + error.message);
       return;
     }
     const list = getWorks();
@@ -1681,7 +1695,7 @@
     setWorks(Array.from(byId.values()));
     renderWorkList();
     renderWorkBrowser();
-    toast(`클라우드에서 ${(data || []).length}개 작업을 반영했습니다`);
+    if (!silent) toast(`클라우드에서 ${(data || []).length}개 작업을 반영했습니다`);
     await cloudPullMyFiles(true);
   }
 
@@ -2855,6 +2869,7 @@
     const saved = mergeLocalWork(payload);
     if (!saved) return;
     cloudSavePayload(payload, true);
+    if (cloudUser) cloudSaveMyFiles(true);
     toast("나의 작업에 저장했습니다");
   }
 
@@ -6320,11 +6335,11 @@
     initCloudClient();
     if (cloudClient) {
       refreshCloudSession().then(() => {
-        if (cloudUser) return cloudPullAll();
+        if (cloudUser) return cloudSyncAfterLogin();
       });
       cloudClient.auth.onAuthStateChange(() => {
         refreshCloudSession().then(() => {
-          if (cloudUser) return cloudPullAll();
+          if (cloudUser) return cloudSyncAfterLogin();
           renderWorkList();
           renderWorkBrowser();
         });
@@ -6506,8 +6521,6 @@
         }
       });
     }
-    document.getElementById("cloud-save-now").addEventListener("click", cloudSaveCurrent);
-    document.getElementById("cloud-pull").addEventListener("click", cloudPullAll);
     document.getElementById("btn-open-work-browser").addEventListener("click", openWorkBrowser);
     document.getElementById("work-title-click").addEventListener("click", openWorkBrowser);
     document.getElementById("work-browser-close").addEventListener("click", closeWorkBrowser);
